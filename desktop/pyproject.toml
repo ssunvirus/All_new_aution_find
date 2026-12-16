@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "auction-crawler-desktop"
+version = "0.1.2"
+description = "Personal portable Windows GUI for Seoul Auction and K Auction"
+readme = "README.md"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "PySide6-Essentials==6.12.1",
+  "requests==2.34.2",
+  "openpyxl==3.1.5",
+  "Pillow==13.0.0",
+  "cryptography==51.0.1",
+]
+
+[project.optional-dependencies]
+build = ["pyinstaller==6.22.3"]
+
+[project.gui-scripts]
+auction-crawler-desktop = "auction_desktop.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["auction_desktop*"]
