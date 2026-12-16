@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server';
 import { spawn } from 'child_process';
 import path from 'path';
+import { createJob, finishJob } from '@/lib/temp-jobs';
+export const runtime = 'nodejs';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,11 +12,16 @@ export async function GET(req: NextRequest) {
   const year = searchParams.get('year') || '';
   const company = searchParams.get('company') || 'seoul';
   
+  if (!['seoul', 'k_auction', 'k_auction_premium', 'k_auction_weekly'].includes(company) || (!date.trim() || date.length > 200 || /[\x00-\x1f\x7f]/.test(date)) || (year && !/^(all|[0-9]{4})$/.test(year))) {
+    return new Response('Invalid crawl parameters', { status: 400 });
+  }
   if (!date) {
     return new Response('Date or Auction ID parameter is required', { status: 400 });
   }
 
+  const job = createJob();
   const encoder = new TextEncoder();
+  let connected = true;
 
   const stream = new ReadableStream({
     start(controller) {
@@ -23,11 +30,11 @@ export async function GET(req: NextRequest) {
       // Falls back to Windows .venv path for local development
       const pythonPath = process.env.PYTHON_PATH ||
         (process.platform === 'win32'
-          ? path.resolve(process.cwd(), '../.venv/Scripts/python.exe')
+          ? path.resolve(/* turbopackIgnore: true */ process.cwd(), '../.venv/Scripts/python.exe')
           : 'python3');
       const isKAuction = company.startsWith('k_auction');
-      const scriptPath = path.resolve(process.cwd(), isKAuction ? '../K_TEST.PY' : '../TEST.PY');
-      const workingDir = path.resolve(process.cwd(), '..');
+      const scriptPath = path.resolve(/* turbopackIgnore: true */ process.cwd(), isKAuction ? '../K_TEST.PY' : '../TEST.PY');
+      const workingDir = job.dir;
 
       const args = [scriptPath, date];
       if (year) {
@@ -53,6 +60,7 @@ export async function GET(req: NextRequest) {
       let buffer = '';
 
       const sendEvent = (data: object) => {
+        if (!connected) return;
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
       };
 
@@ -66,7 +74,7 @@ export async function GET(req: NextRequest) {
           if (!trimmed) continue;
 
           let step = 'log';
-          let payload: Record<string, any> = { text: trimmed };
+          let payload: Record<string, unknown> = { text: trimmed };
 
           // Step categorization
           if (trimmed.includes('경매 검색 중') || trimmed.includes('경매 정보 조회 중') || trimmed.includes('입력한 경매 번호')) {
@@ -93,7 +101,9 @@ export async function GET(req: NextRequest) {
             }
           }
 
-          sendEvent({ step, ...payload });
+          // Publish download links only after the process has closed successfully.
+          if (step === 'complete' || step === 'zip_ready') sendEvent({ step: 'log', text: trimmed });
+          else sendEvent({ step, ...payload });
         }
       });
 
@@ -106,18 +116,22 @@ export async function GET(req: NextRequest) {
       });
 
       child.on('close', (code) => {
-        if (buffer.trim()) {
-          sendEvent({ step: 'log', text: buffer.trim() });
+        let result = null;
+        try { result = finishJob(job.id, code === 0); }
+        catch (error) { console.error('Job finalization failed', error); try { finishJob(job.id, false); } catch (cleanupError) { console.error('Job cleanup failed', cleanupError); } }
+        if (result) {
+          sendEvent({ step: 'complete', job: job.id, filename: result.files.find(n => n.endsWith('.xlsx')) });
+          sendEvent({ step: 'zip_ready', job: job.id, zip_filename: result.files.find(n => n.endsWith('.zip')) });
         }
-        sendEvent({ step: 'exit', code });
-        controller.close();
+        sendEvent({ step: 'exit', code: result ? 0 : 1 });
+        if (connected) { connected = false; controller.close(); }
       });
-
       child.on('error', (err) => {
         sendEvent({ step: 'system_error', text: err.message });
-        controller.close();
       });
-    }
+
+    },
+    cancel() { connected = false; }
   });
 
   return new Response(stream, {

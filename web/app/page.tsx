@@ -43,6 +43,7 @@ export default function Home() {
   const [logs, setLogs] = useState<string[]>([]);
   const [activeStep, setActiveStep] = useState<number>(-1);
   const [downloadFilename, setDownloadFilename] = useState<string>('');
+  const [jobId, setJobId] = useState('');
   const [zipFilename, setZipFilename] = useState<string>('');
   const [metaInfo, setMetaInfo] = useState<{ title: string; date: string } | null>(null);
 
@@ -65,6 +66,7 @@ export default function Home() {
   const handleDownload = () => {
     if (!dateInput.trim() || loading) return;
 
+    setJobId('');
     setLoading(true);
     setLogs([]);
     setDownloadFilename('');
@@ -83,6 +85,7 @@ export default function Home() {
           setLogs((prev) => [...prev, data.text]);
         }
 
+        if (data.job) setJobId(data.job);
         switch (data.step) {
           case 'search_start':
             setActiveStep(0);
@@ -116,7 +119,7 @@ export default function Home() {
             if (data.filename) {
               setDownloadFilename(data.filename);
               setTimeout(() => {
-                window.location.href = `/api/download/file?filename=${encodeURIComponent(data.filename)}`;
+                window.location.href = `/api/download/file?job=${encodeURIComponent(data.job)}&filename=${encodeURIComponent(data.filename)}`;
               }, 500);
             }
             break;
@@ -124,7 +127,7 @@ export default function Home() {
             if (data.zip_filename) {
               setZipFilename(data.zip_filename);
               setTimeout(() => {
-                window.location.href = `/api/download/zip?filename=${encodeURIComponent(data.zip_filename)}`;
+                window.location.href = `/api/download/zip?job=${encodeURIComponent(data.job)}&filename=${encodeURIComponent(data.zip_filename)}`;
               }, 2000);
             }
             break;
@@ -382,7 +385,7 @@ export default function Home() {
               <p style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)', marginBottom: '0' }}>다운로드 완료 파일</p>
               {downloadFilename && (
                 <a
-                  href={`/api/download/file?filename=${encodeURIComponent(downloadFilename)}`}
+                  href={`/api/download/file?job=${encodeURIComponent(jobId)}&filename=${encodeURIComponent(downloadFilename)}`}
                   style={{
                     display: 'flex', alignItems: 'center', gap: '10px',
                     background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.3)',
@@ -400,7 +403,7 @@ export default function Home() {
               )}
               {zipFilename && (
                 <a
-                  href={`/api/download/zip?filename=${encodeURIComponent(zipFilename)}`}
+                  href={`/api/download/zip?job=${encodeURIComponent(jobId)}&filename=${encodeURIComponent(zipFilename)}`}
                   style={{
                     display: 'flex', alignItems: 'center', gap: '10px',
                     background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)',
